@@ -1,0 +1,42 @@
+# Mantiene despierta la base de datos de Supabase (el plan gratis se pausa tras 7 días sin uso)
+# y mantiene activo este repositorio para que GitHub no apague esta tarea.
+name: Mantener activa la base de datos
+
+on:
+  schedule:
+    - cron: '23 14 */3 * *'   # cada 3 días, 11:23 de Chile aprox.
+  workflow_dispatch:          # botón "Run workflow" para probarla a mano
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Consultar Supabase
+        run: |
+          URL=$(grep -oP "SUPABASE_URL='\Khttps://[^']+" index.html | head -1)
+          KEY=$(grep -oP "SUPABASE_KEY='\K[^']+" index.html | head -1)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "::error::index.html no tiene SUPABASE_URL y SUPABASE_KEY completos."
+            exit 1
+          fi
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" "$URL/rest/v1/ajustes?select=id&limit=1" -H "apikey: $KEY")
+          echo "Supabase respondió: $CODE"
+          [ "$CODE" = "200" ]
+
+      - name: Mantener activo el repositorio
+        run: |
+          DIAS=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "Días desde el último cambio: $DIAS"
+          if [ "$DIAS" -ge 45 ]; then
+            date -u +%FT%TZ > .github/ultima-actividad.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/ultima-actividad.txt
+            git commit -m "Mantener activo el repositorio"
+            git push
+          fi
