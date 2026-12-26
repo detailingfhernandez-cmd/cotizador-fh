@@ -334,6 +334,9 @@ textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(
 .pxin span{color:var(--muted);font-weight:600}
 .pxin input{width:96px;border:0;background:none;padding:6px 8px;font:600 14px var(--f-num)}
 .pxin:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.pxdef{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--ink)}
+.pxdef-acts{display:flex;gap:6px}
+.btn.small{padding:6px 10px;font-size:12.5px}
 .acct{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14px}
 /* Inicio de sesión */
 .gate{position:fixed;inset:0;z-index:60;background:var(--bg);display:grid;place-items:center;overflow:auto;
@@ -999,7 +1002,7 @@ const DEFAULTS = {
     margin:0.22, iva:0.19, round:1000,
     gas:1618, genL:1, genFrac:0.5, genPrice:850990, genLife:2000, genMaint:300,
     tank:130000, pump:80000, amortMonths:48, servMonth:15, tankCap:220,
-    minTapiz:40000, minPrizm:30000, minMotor:40000, specExtra:0,
+    minTapiz:60000, minPrizm:30000, minMotor:40000, specExtra:0,
     intShare:0.5   // parte de las horas del lavado base que es interior (supuesto editable)
   },
   vehicles: [
@@ -1290,7 +1293,8 @@ function buildSvc(){
     <div class="hrs" id="hr-${s.k}"><span class="stepper"><button type="button" data-hstep="${s.k}" data-d="-0.25" aria-label="Restar 15 minutos">−</button><input id="h-${s.k}" type="number" step="0.25" min="0" inputmode="decimal" aria-label="Horas ${s.name}"><button type="button" data-hstep="${s.k}" data-d="0.25" aria-label="Sumar 15 minutos">+</button></span>
       <span id="hs-${s.k}"></span><button type="button" class="linkbtn" data-hreset="${s.k}" hidden>Usar sugerido</button></div>
     ${s.fixed ? '' : `<div class="hrs pxrow" id="pr-${s.k}"><label for="px-${s.k}">Precio</label><span class="pxin"><span>$</span><input id="px-${s.k}" data-px="${s.k}" type="number" min="0" step="1000" inputmode="numeric" aria-label="Precio ${s.name} con IVA"></span>
-      <span id="pxs-${s.k}"></span><button type="button" class="linkbtn" data-pxreset="${s.k}" hidden>Usar sugerido</button></div>`}
+      <span id="pxs-${s.k}"></span><button type="button" class="linkbtn" data-pxreset="${s.k}" hidden>Usar sugerido</button>
+      <div class="pxdef" id="pxd-${s.k}" hidden></div></div>`}
   </div>`).join('');
 }
 function buildQuick(){
@@ -1358,6 +1362,14 @@ function render(){
         pin.placeholder = String(sugP);
         $('#pxs-'+s.k).innerHTML = manual ? `<span class="edited">Editado</span> · sugerido ${clp(sugP)}` : `Sugerido ${clp(sugP)} con IVA`;
         document.querySelector(`[data-pxreset="${s.k}"]`).hidden = !manual;
+        // Botón para dejar ese precio como sugerido de ahora en adelante (se guarda en Ajustes para todo el equipo)
+        const pd = $('#pxd-'+s.k), val = manual ? Math.round(+st.px[s.k]) : 0;
+        const show = on && manual && val!==mins[s.k];
+        if(!show){ pd.hidden = true; pd.dataset.ask = ''; }
+        else if(pd.dataset.ask!==String(val)){
+          pd.hidden = false; pd.dataset.ask = '';
+          pd.innerHTML = `<button type="button" class="btn small" data-pxdef="${s.k}">Usar ${clp(val)} como sugerido de ahora en adelante</button>`;
+        }
       }
     });
     $('#hrsAside').textContent = `${dec(r.hours)} h en total`;
@@ -1451,6 +1463,21 @@ document.addEventListener('click', e=>{
   else if(b.dataset.hstep){ const k=b.dataset.hstep; const cur = +$('#h-'+k).value||0; st.h[k] = Math.max(0.25, Math.round((cur + +b.dataset.d)*4)/4); render(); }
   else if(b.dataset.hreset){ st.h[b.dataset.hreset] = null; render(); }
   else if(b.dataset.pxreset){ st.px[b.dataset.pxreset] = ''; render(); }
+  else if(b.dataset.pxdef){
+    const k = b.dataset.pxdef, val = Math.round(+st.px[k]||0), pd = $('#pxd-'+k); if(!(val>0)) return;
+    pd.dataset.ask = String(val);
+    pd.innerHTML = `<span>¿Dejar ${clp(val)} como precio sugerido de ${SVCS.find(x=>x.k===k).name.toLowerCase()} para todas las cotizaciones nuevas? Las ya guardadas no cambian.</span><span class="pxdef-acts"><button type="button" class="btn small primary" data-pxdefok="${k}">Sí, guardar</button><button type="button" class="btn small" data-pxdefno="${k}">Cancelar</button></span>`;
+  }
+  else if(b.dataset.pxdefok){
+    const k = b.dataset.pxdefok, val = Math.round(+st.px[k]||0); if(!(val>0)) return;
+    const key = {tapiz:'minTapiz', prizm:'minPrizm', motor:'minMotor'}[k];
+    P[key] = val; store.set('fh.params', paramsDiff()); saveAjuste('parametros', paramsDiff());
+    $('#pxd-'+k).dataset.ask = '';
+    if(priceIfOn(k)===val) st.px[k] = '';   // ya coincide con el sugerido: se deja como sugerido
+    render(); if(currentView==='ajustes') fillSettings();
+    toast(`Listo: ${SVCS.find(x=>x.k===k).name} queda en ${clp(val)} sugerido`, 3200);
+  }
+  else if(b.dataset.pxdefno){ $('#pxd-'+b.dataset.pxdefno).dataset.ask = ''; render(); }
   else if(b.dataset.go){ go(b.dataset.go); }
   else if(b.dataset.quick){
     const empty = st.items.findIndex(it=>!String(it.d||'').trim() && !(+it.p>0));
