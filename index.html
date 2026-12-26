@@ -328,6 +328,12 @@ textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px var(
 .saved-tabs button{padding:9px 16px;font-size:14px}
 .warnbox{background:var(--warn-soft);color:var(--warn)}
 .btn.conv{border-color:var(--ok);color:var(--ok)}
+.pxrow{margin-top:2px}
+.pxrow label{font-weight:600;color:var(--ink)}
+.pxin{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--sunk);padding-left:9px}
+.pxin span{color:var(--muted);font-weight:600}
+.pxin input{width:96px;border:0;background:none;padding:6px 8px;font:600 14px var(--f-num)}
+.pxin:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .acct{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14px}
 /* Inicio de sesión */
 .gate{position:fixed;inset:0;z-index:60;background:var(--bg);display:grid;place-items:center;overflow:auto;
@@ -1180,11 +1186,11 @@ const SVCS = [
 const blank = () => ({cat:'vehiculo', doc:'cotizacion', detalle:'detallada',
   veh:'sedan', dirt:[1,1,1,1,1], excl:false, tapiz:false, prizm:false, motor:false,
   lugar:'domicilio', alcance:'ambos', items:[],
-  h:{wash:null,tapiz:null,prizm:null,motor:null}, traslado:'', otros:'', genManual:'', desc:'', mode:'cli', obs:'',
+  h:{wash:null,tapiz:null,prizm:null,motor:null}, px:{tapiz:'',prizm:'',motor:''}, traslado:'', otros:'', genManual:'', desc:'', mode:'cli', obs:'',
   client:{nombre:'',rut:'',mail:'',fono:'',auto:'',dir:''}, num:null, saved:false, savedDoc:null, origen:null});
 function loadDraft(d){
   const x = Object.assign(blank(), d||{});
-  x.h = Object.assign(blank().h, x.h||{}); x.client = Object.assign(blank().client, x.client||{});
+  x.h = Object.assign(blank().h, x.h||{}); x.px = Object.assign(blank().px, x.px||{}); x.client = Object.assign(blank().client, x.client||{});
   if(!SCOPES[x.alcance]) x.alcance = 'ambos';
   if(x.lugar!=='local') x.lugar = 'domicilio';
   if(!CATS[x.cat]) x.cat = 'vehiculo';
@@ -1230,9 +1236,11 @@ function calc(){
   ['cli','aut'].forEach(mode=>{
     const q = r[mode], pr = r.prices;
     const L = [{desc:SCOPES[st.alcance].wash, hours:r.hA, total:pr.base}];
-    if(st.tapiz) L.push({desc:'Limpieza profunda de tapiz', hours:r.hT, total:pr.tapiz});
-    if(st.prizm) L.push({desc:'Descontaminación vidrios Prizm', hours:r.hP, total:pr.prizm});
-    if(st.motor) L.push({desc:'Lavado de motor', hours:r.hM, total:pr.motor});
+    // Precio de cada adicional: el que escribió Mijael o, si está vacío, el sugerido por el tarifario
+    const px = k => +st.px[k]>0 ? Math.round(+st.px[k]) : pr[k];
+    if(st.tapiz) L.push({desc:'Limpieza profunda de tapiz', hours:r.hT, total:px('tapiz')});
+    if(st.prizm) L.push({desc:'Descontaminación vidrios Prizm', hours:r.hP, total:px('prizm')});
+    if(st.motor) L.push({desc:'Lavado de motor', hours:r.hM, total:px('motor')});
     if(mode==='aut' && pr.aut>0) L.push({desc:'Servicio autónomo (agua y energía propias)', total:pr.aut});
     if(pr.log>0){
       const t = r.costs.traslado, o = r.costs.otros;
@@ -1281,6 +1289,8 @@ function buildSvc(){
     <div class="svc-p" id="sp-${s.k}"></div>
     <div class="hrs" id="hr-${s.k}"><span class="stepper"><button type="button" data-hstep="${s.k}" data-d="-0.25" aria-label="Restar 15 minutos">−</button><input id="h-${s.k}" type="number" step="0.25" min="0" inputmode="decimal" aria-label="Horas ${s.name}"><button type="button" data-hstep="${s.k}" data-d="0.25" aria-label="Sumar 15 minutos">+</button></span>
       <span id="hs-${s.k}"></span><button type="button" class="linkbtn" data-hreset="${s.k}" hidden>Usar sugerido</button></div>
+    ${s.fixed ? '' : `<div class="hrs pxrow" id="pr-${s.k}"><label for="px-${s.k}">Precio</label><span class="pxin"><span>$</span><input id="px-${s.k}" data-px="${s.k}" type="number" min="0" step="1000" inputmode="numeric" aria-label="Precio ${s.name} con IVA"></span>
+      <span id="pxs-${s.k}"></span><button type="button" class="linkbtn" data-pxreset="${s.k}" hidden>Usar sugerido</button></div>`}
   </div>`).join('');
 }
 function buildQuick(){
@@ -1339,9 +1349,15 @@ function render(){
       const sp = $('#sp-'+s.k);
       if(s.fixed){ sp.innerHTML = `${clp(r.prices.base)}<small>con IVA</small>`; }
       else {
-        const pk = on ? r.prices[s.k] : priceIfOn(s.k);
+        const sugP = on ? r.prices[s.k] : priceIfOn(s.k);
+        const manual = +st.px[s.k]>0, pk = manual ? Math.round(+st.px[s.k]) : sugP;
         const mins = {tapiz:P.minTapiz, prizm:P.minPrizm, motor:P.minMotor};
-        sp.innerHTML = `+ ${clp(pk)}<small>${pk===mins[s.k]?'tarifa mínima':(on?'incluido':'con IVA')}</small>`;
+        sp.innerHTML = `+ ${clp(pk)}<small>${manual ? 'precio manual' : pk===mins[s.k]?'tarifa mínima':(on?'incluido':'con IVA')}</small>`;
+        $('#pr-'+s.k).hidden = !on;
+        const pin = $('#px-'+s.k); if(document.activeElement!==pin) pin.value = manual ? Math.round(+st.px[s.k]) : '';
+        pin.placeholder = String(sugP);
+        $('#pxs-'+s.k).innerHTML = manual ? `<span class="edited">Editado</span> · sugerido ${clp(sugP)}` : `Sugerido ${clp(sugP)} con IVA`;
+        document.querySelector(`[data-pxreset="${s.k}"]`).hidden = !manual;
       }
     });
     $('#hrsAside').textContent = `${dec(r.hours)} h en total`;
@@ -1434,6 +1450,7 @@ document.addEventListener('click', e=>{
   else if(b.dataset.area!==undefined){ st.dirt[+b.dataset.area] = +b.dataset.val; st.h = blank().h; render(); }
   else if(b.dataset.hstep){ const k=b.dataset.hstep; const cur = +$('#h-'+k).value||0; st.h[k] = Math.max(0.25, Math.round((cur + +b.dataset.d)*4)/4); render(); }
   else if(b.dataset.hreset){ st.h[b.dataset.hreset] = null; render(); }
+  else if(b.dataset.pxreset){ st.px[b.dataset.pxreset] = ''; render(); }
   else if(b.dataset.go){ go(b.dataset.go); }
   else if(b.dataset.quick){
     const empty = st.items.findIndex(it=>!String(it.d||'').trim() && !(+it.p>0));
@@ -1451,7 +1468,8 @@ $('#addItem').addEventListener('click', ()=>{ st.items.push({d:'', q:1, p:''}); 
 document.addEventListener('change', e=>{ const id=e.target.id; if(/^t-(tapiz|prizm|motor)$/.test(id)){ st[id.slice(2)] = e.target.checked; render(); } });
 document.addEventListener('input', e=>{
   const id = e.target.id, t = e.target;
-  if(t.dataset.item){ const it = st.items[+t.dataset.i]; if(it){ it[t.dataset.item] = t.dataset.item==='d' ? t.value : t.value; render(); } }
+  if(t.dataset.px){ st.px[t.dataset.px] = t.value; render(); }
+  else if(t.dataset.item){ const it = st.items[+t.dataset.i]; if(it){ it[t.dataset.item] = t.dataset.item==='d' ? t.value : t.value; render(); } }
   else if(/^h-/.test(id)){ const k=id.slice(2); const v=parseFloat(t.value); st.h[k] = v>0 ? v : null; render(); }
   else if(['traslado','otros','genManual','desc'].includes(id)){ st[id] = t.value; render(); }
   else if(id==='cObs'){ st.obs = t.value; store.set('fh.draft', st); }
